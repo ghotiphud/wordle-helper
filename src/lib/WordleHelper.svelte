@@ -59,10 +59,8 @@
 
 	// Derive absent letters and wrong-position constraints from guess words
 	function deriveFromGuesses(): { absent: string; wrongPosition: string[] } {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity
 		const absentSet = new Set<string>();
 		const wrongPosition: string[] = ['', '', '', '', ''];
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity
 		const presentSet = new Set<string>();
 		for (const char of presentInput.toLowerCase()) {
 			if (char >= 'a' && char <= 'z') {
