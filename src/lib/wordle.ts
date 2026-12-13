@@ -135,6 +135,8 @@ export function getEliminationWords(
 	// Reuse the cached full letter score map; possibleWords filtering happens during scoring
 	const letterScores = getLetterScores(letterFrequencies);
 
+	const vowels = new Set(['a', 'e', 'i', 'o', 'u']);
+
 	// Score words by how many unknown common letters they contain.
 	// Only letters that appear in the possible words can eliminate options,
 	// so letters not in possibleWords contribute neither to the count nor the score.
@@ -145,6 +147,7 @@ export function getEliminationWords(
 		// Count useful unknown letters and their frequencies
 		const newLetters: string[] = [];
 		let score = 0;
+		let consonantCount = 0;
 
 		for (const letter of uniqueLetters) {
 			if (knownLetters.has(letter) || !possibleLetters.has(letter)) {
@@ -152,6 +155,9 @@ export function getEliminationWords(
 			}
 			newLetters.push(letter);
 			score += letterScores.get(letter) || 0;
+			if (!vowels.has(letter)) {
+				consonantCount++;
+			}
 		}
 
 		// Bonus for placing known present letters in untested positions
@@ -172,15 +178,22 @@ export function getEliminationWords(
 			word,
 			newLetters: newLetters.join(''),
 			score: Math.round((score + positionBonus) * 10) / 10,
-			newLetterCount: newLetters.length
+			newLetterCount: newLetters.length,
+			consonantCount
 		};
 	});
 
 	// Filter words that test at least 1 new letter or place a present letter in
-	// an untested position, prioritize the most new letters, then by score.
+	// an untested position. Prefer consonants for elimination, then the most new
+	// letters, then by score.
 	return scored
 		.filter((w) => w.newLetterCount >= 1)
-		.sort((a, b) => b.newLetterCount - a.newLetterCount || b.score - a.score)
+		.sort(
+			(a, b) =>
+				b.consonantCount - a.consonantCount ||
+				b.newLetterCount - a.newLetterCount ||
+				b.score - a.score
+		)
 		.slice(0, count)
 		.map(({ word, newLetters, score }) => ({ word, newLetters, score }));
 }

@@ -6,7 +6,7 @@ A web app to help solve Wordle puzzles by filtering words based on known letters
 
 - **Filter by constraints**: Enter correct positions, present letters, and absent letters
 - **Top suggestions**: Words ranked by letter frequency from the Word Bank
-- **Elimination words**: Suggestions that test common letters not yet in your known set
+- **Elimination words**: Suggestions that test common letters not yet in your known set, preferring consonants
 - **Word sources**: Toggle between Word Bank (2,315 words) and Valid Words (12,972 words)
 - **Letter frequency analysis**: Script to analyze letter frequencies in the word bank
 

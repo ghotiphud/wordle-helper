@@ -213,4 +213,26 @@ describe('getEliminationWords', () => {
 		expect(result[0].score).toBeGreaterThan(result[1].score);
 		expect(result[1].word).toBe('bench');
 	});
+
+	it('should prefer consonants over vowels for elimination', () => {
+		const constraints = {
+			correct: [null, null, null, null, null] as (string | null)[],
+			present: new Set<string>(),
+			absent: new Set<string>(),
+			wrongPosition: Array.from({ length: 5 }, () => new Set<string>())
+		};
+		const possibleWords = ['audio', 'tryst'];
+		const result = getEliminationWords(
+			['audio', 'tryst'],
+			possibleWords,
+			constraints,
+			mockFrequencies,
+			10
+		);
+
+		// 'audio' tests 5 new letters but only 1 consonant, while 'tryst' tests
+		// 4 new letters and 4 consonants, so 'tryst' should be preferred.
+		expect(result[0].word).toBe('tryst');
+		expect(result[1].word).toBe('audio');
+	});
 });
