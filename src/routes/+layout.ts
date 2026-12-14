@@ -1,8 +1,5 @@
-// If you're using a fallback (i.e. SPA mode) you don't need to prerender all
-// pages by setting this here, but should prerender as many as possible to
-// avoid large performance and SEO impacts
-// export const prerender = true;
-
+// SPA mode - no server-side rendering
+// The app is client-rendered and deployed with an SPA fallback, so pages are
+// not prerendered.
 export const ssr = false;
-export const csr = true;
 export const prerender = false;

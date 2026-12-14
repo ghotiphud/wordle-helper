@@ -1,5 +1,21 @@
 import { describe, it, expect } from 'vitest';
-import { filterWords, parseConstraints, getEliminationWords, buildWordIndex } from './wordle';
+import {
+	filterWords,
+	parseConstraints,
+	getEliminationWords,
+	buildWordIndex,
+	type WordleConstraints
+} from './wordle';
+
+function makeConstraints(overrides: Partial<WordleConstraints> = {}): WordleConstraints {
+	return {
+		correct: [null, null, null, null, null],
+		present: new Set<string>(),
+		absent: new Set<string>(),
+		wrongPosition: Array.from({ length: 5 }, () => new Set<string>()),
+		...overrides
+	};
+}
 
 describe('parseConstraints', () => {
 	it('should parse correct positions', () => {
@@ -41,47 +57,31 @@ describe('filterWords', () => {
 	const testWords = ['apple', 'beach', 'crane', 'dream', 'eagle'];
 
 	it('should filter by correct positions', () => {
-		const constraints = {
-			correct: ['a', null, null, null, null] as (string | null)[],
-			present: new Set<string>(),
-			absent: new Set<string>(),
-			wrongPosition: Array.from({ length: 5 }, () => new Set<string>())
-		};
+		const constraints = makeConstraints({ correct: ['a', null, null, null, null] });
 		const result = filterWords(testWords, constraints);
 		expect(result).toEqual(['apple']);
 	});
 
 	it('should filter by absent letters', () => {
-		const constraints = {
-			correct: [null, null, null, null, null] as (string | null)[],
-			present: new Set<string>(),
-			absent: new Set<string>(['x']),
-			wrongPosition: Array.from({ length: 5 }, () => new Set<string>())
-		};
+		const constraints = makeConstraints({ absent: new Set(['x']) });
 		const result = filterWords(testWords, constraints);
 		// All words should pass since none have 'x'
 		expect(result).toEqual(testWords);
 	});
 
 	it('should filter by present letters', () => {
-		const constraints = {
-			correct: [null, null, null, null, null] as (string | null)[],
-			present: new Set<string>(['a']),
-			absent: new Set<string>(),
-			wrongPosition: Array.from({ length: 5 }, () => new Set<string>())
-		};
+		const constraints = makeConstraints({ present: new Set(['a']) });
 		const result = filterWords(testWords, constraints);
 		// Words containing 'a': apple, beach, crane, dream, eagle
 		expect(result).toEqual(['apple', 'beach', 'crane', 'dream', 'eagle']);
 	});
 
 	it('should combine multiple constraints', () => {
-		const constraints = {
-			correct: [null, 'r', null, null, null] as (string | null)[],
-			present: new Set<string>(['e']),
-			absent: new Set<string>(['z']),
-			wrongPosition: Array.from({ length: 5 }, () => new Set<string>())
-		};
+		const constraints = makeConstraints({
+			correct: [null, 'r', null, null, null],
+			present: new Set(['e']),
+			absent: new Set(['z'])
+		});
 		const result = filterWords(testWords, constraints);
 		// crane: 'r' at pos 1, contains 'e' ✓
 		// dream: 'r' at pos 1, contains 'e' ✓
@@ -89,12 +89,9 @@ describe('filterWords', () => {
 	});
 
 	it('should return empty array when no words match', () => {
-		const constraints = {
-			correct: ['z', 'z', 'z', 'z', 'z'] as (string | null)[],
-			present: new Set<string>(),
-			absent: new Set<string>(),
-			wrongPosition: Array.from({ length: 5 }, () => new Set<string>())
-		};
+		const constraints = makeConstraints({
+			correct: ['z', 'z', 'z', 'z', 'z']
+		});
 		const result = filterWords(testWords, constraints);
 		expect(result).toEqual([]);
 	});
@@ -102,12 +99,7 @@ describe('filterWords', () => {
 	it('should filter by wrong-position letters', () => {
 		const wrongPosition = Array.from({ length: 5 }, () => new Set<string>());
 		wrongPosition[0].add('a');
-		const constraints = {
-			correct: [null, null, null, null, null] as (string | null)[],
-			present: new Set<string>(),
-			absent: new Set<string>(),
-			wrongPosition
-		};
+		const constraints = makeConstraints({ wrongPosition });
 		const result = filterWords(testWords, constraints);
 		// apple starts with 'a', so it should be excluded
 		expect(result).toEqual(['beach', 'crane', 'dream', 'eagle']);
@@ -132,12 +124,10 @@ describe('filterWords', () => {
 	it('should handle repeated p with p correct in position 1 and wrong in position 4', () => {
 		const wrongPosition = Array.from({ length: 5 }, () => new Set<string>());
 		wrongPosition[4].add('p');
-		const constraints = {
-			correct: [null, 'p', null, null, null] as (string | null)[],
-			present: new Set<string>(),
-			absent: new Set<string>(),
+		const constraints = makeConstraints({
+			correct: [null, 'p', null, null, null],
 			wrongPosition
-		};
+		});
 		const result = filterWords(['apple', 'apply', 'hippo', 'pinto', 'tipsy'], constraints);
 		// apple and apply have p at position 1 and no p at position 4
 		expect(result).toEqual(['apple', 'apply']);
@@ -155,12 +145,7 @@ describe('getEliminationWords', () => {
 	const testWords = ['apple', 'beach', 'crane', 'dream', 'eagle'];
 
 	it('should suggest words with many unknown common letters', () => {
-		const constraints = {
-			correct: [null, null, null, null, null] as (string | null)[],
-			present: new Set<string>(),
-			absent: new Set<string>(['a']), // 'a' is already known to be absent
-			wrongPosition: Array.from({ length: 5 }, () => new Set<string>())
-		};
+		const constraints = makeConstraints({ absent: new Set(['a']) });
 		// possibleWords determines which letters are considered for scoring
 		const possibleWords = ['beach', 'crane', 'dream'];
 		const result = getEliminationWords(buildWordIndex(testWords), possibleWords, constraints, 10);
@@ -176,12 +161,7 @@ describe('getEliminationWords', () => {
 	it('should prefer words that place known present letters in untested positions', () => {
 		const wrongPosition = Array.from({ length: 5 }, () => new Set<string>());
 		wrongPosition[2].add('a');
-		const constraints = {
-			correct: [null, null, null, null, null] as (string | null)[],
-			present: new Set<string>(['a']),
-			absent: new Set<string>(),
-			wrongPosition
-		};
+		const constraints = makeConstraints({ present: new Set(['a']), wrongPosition });
 		const possibleWords = ['beach', 'baked'];
 		const result = getEliminationWords(
 			buildWordIndex(['beach', 'baked']),
@@ -199,12 +179,7 @@ describe('getEliminationWords', () => {
 	});
 
 	it('should allow impossible letters as filler without scoring them', () => {
-		const constraints = {
-			correct: [null, null, null, null, null] as (string | null)[],
-			present: new Set<string>(),
-			absent: new Set<string>(),
-			wrongPosition: Array.from({ length: 5 }, () => new Set<string>())
-		};
+		const constraints = makeConstraints();
 		const possibleWords = ['beach', 'crane', 'dream'];
 		const result = getEliminationWords(
 			buildWordIndex(['gimpy', 'bench']),
@@ -226,12 +201,11 @@ describe('getEliminationWords', () => {
 		wrongPosition[2].add('i');
 		wrongPosition[4].add('t');
 		wrongPosition[4].add('s');
-		const constraints = {
-			correct: [null, null, null, null, null] as (string | null)[],
-			present: new Set<string>(['i', 't', 's']),
-			absent: new Set<string>(['c', 'l', 'n', 'h', 'e', 'r', 'd']),
+		const constraints = makeConstraints({
+			present: new Set(['i', 't', 's']),
+			absent: new Set(['c', 'l', 'n', 'h', 'e', 'r', 'd']),
 			wrongPosition
-		};
+		});
 		const possibleWords = ['sixty', 'tipsy', 'vista'];
 		const result = getEliminationWords(
 			buildWordIndex(['gimpy', 'vampy', 'peavy', 'pyxis']),
@@ -249,12 +223,7 @@ describe('getEliminationWords', () => {
 	});
 
 	it('should weight consonants over vowels when eliminating probable letters', () => {
-		const constraints = {
-			correct: [null, null, null, null, null] as (string | null)[],
-			present: new Set<string>(),
-			absent: new Set<string>(),
-			wrongPosition: Array.from({ length: 5 }, () => new Set<string>())
-		};
+		const constraints = makeConstraints();
 		const possibleWords = ['audio', 'tryst'];
 		const result = getEliminationWords(
 			buildWordIndex(['audio', 'tryst']),

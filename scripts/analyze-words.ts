@@ -29,13 +29,14 @@ for (const word of words) {
 
 // Sort by frequency
 const sortedLetters = Array.from(letterCounts.entries()).sort((a, b) => b[1] - a[1]);
+const totalLetters = words.length * 5;
 
-console.log(`Word Bank Analysis: ${words.length} words\n`);
+console.log(`Valid Word Analysis: ${words.length} words\n`);
 
 console.log('Overall Letter Frequencies:');
 console.log('===========================');
 for (const [letter, count] of sortedLetters) {
-	const percentage = ((count / (words.length * 5)) * 100).toFixed(1);
+	const percentage = ((count / totalLetters) * 100).toFixed(1);
 	const bar = '█'.repeat(Math.round(count / 50));
 	console.log(
 		`${letter.toUpperCase()}: ${count.toString().padStart(4)} (${percentage.padStart(4)}%) ${bar}`
@@ -67,7 +68,7 @@ const jsonOutput = {
 	overallFrequencies: sortedLetters.map(([letter, count]) => ({
 		letter: letter.toUpperCase(),
 		count,
-		percentage: parseFloat(((count / (words.length * 5)) * 100).toFixed(1))
+		percentage: parseFloat(((count / totalLetters) * 100).toFixed(1))
 	})),
 	positionFrequencies: positionCounts.map((posMap, index) => ({
 		position: index + 1,

@@ -5,19 +5,17 @@
 		parseConstraints,
 		scoreWordsByFrequency,
 		getEliminationWords,
+		type EliminationWord,
 		type IndexedWord,
-		type LetterFrequencies
+		type LetterFrequencies,
+		type SuggestedWord
 	} from '#lib/wordle.js';
 
 	let guessIndex: IndexedWord[] = [];
-	let solutionWords: string[] = [];
+	let allWords: string[] = [];
 	let filteredWords: string[] = [];
-	let suggestedWords: { word: string; score: number; uniqueLetters: number }[] = [];
-	let eliminationWords: {
-		word: string;
-		newLetters: string;
-		score: number;
-	}[] = [];
+	let suggestedWords: SuggestedWord[] = [];
+	let eliminationWords: EliminationWord[] = [];
 	let letterFrequencies: LetterFrequencies | null = null;
 	let loading = true;
 
@@ -32,7 +30,7 @@
 		const value = input.value.slice(-1); // Take only the last character
 
 		correctLetters[index] = value;
-		correctLetters = correctLetters; // Trigger reactivity
+		correctLetters = [...correctLetters];
 
 		// Move to next box if a letter was entered
 		if (value && index < 4) {
@@ -40,7 +38,7 @@
 			nextInput?.focus();
 		}
 
-		handleInput();
+		updateResults();
 	}
 
 	// Handle keydown for backspace navigation
@@ -56,8 +54,8 @@
 	function handleGuessInput(index: number, event: Event) {
 		const input = event.target as HTMLInputElement;
 		guessWords[index] = input.value.toLowerCase();
-		guessWords = guessWords; // Trigger reactivity
-		handleInput();
+		guessWords = [...guessWords];
+		updateResults();
 	}
 
 	// Derive absent letters and wrong-position constraints from guess words
@@ -109,13 +107,13 @@
 			const wordsText = await wordsRes.text();
 			letterFrequencies = await freqRes.json();
 
-			solutionWords = wordsText
+			allWords = wordsText
 				.trim()
 				.split('\n')
 				.map((w) => w.trim().toLowerCase());
-			guessIndex = buildWordIndex(solutionWords);
+			guessIndex = buildWordIndex(allWords);
 
-			updateFilteredWords();
+			updateResults();
 		} catch (error) {
 			console.error('Failed to load words:', error);
 		} finally {
@@ -123,7 +121,7 @@
 		}
 	}
 
-	function updateFilteredWords() {
+	function updateResults() {
 		// Compute correctInput from correctLetters immediately (don't rely on reactive $:)
 		const currentCorrectInput = correctLetters.map((l) => l.toLowerCase() || '.').join('');
 		const derived = deriveFromGuesses();
@@ -134,8 +132,8 @@
 			derived.wrongPosition
 		);
 
-		// Filter the possible Wordle answers, not every accepted guess
-		filteredWords = filterWords(solutionWords, result.constraints);
+		// Filter the full valid-word list
+		filteredWords = filterWords(allWords, result.constraints);
 
 		// Score and rank suggestions by letter frequency
 		if (letterFrequencies && filteredWords.length > 0) {
@@ -149,15 +147,11 @@
 		eliminationWords = getEliminationWords(guessIndex, filteredWords, result.constraints, 10);
 	}
 
-	function handleInput() {
-		updateFilteredWords();
-	}
-
 	function clearAll() {
 		correctLetters = ['', '', '', '', ''];
 		presentInput = '';
 		guessWords = ['', '', '', '', ''];
-		updateFilteredWords();
+		updateResults();
 	}
 
 	// Load words when component mounts
@@ -195,7 +189,7 @@
 					id="present"
 					type="text"
 					bind:value={presentInput}
-					on:input={handleInput}
+					on:input={updateResults}
 					placeholder="ab"
 				/>
 				<small>Letters that must be in the word (but position is unknown)</small>
