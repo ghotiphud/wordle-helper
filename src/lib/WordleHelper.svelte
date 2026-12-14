@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		buildWordIndex,
 		filterWords,
 		parseConstraints,
 		scoreWordsByFrequency,
@@ -100,16 +101,19 @@
 	// Load words on mount
 	async function loadWords() {
 		try {
-			const [indexRes, freqRes] = await Promise.all([
-				fetch('word-index.json'),
+			const [wordsRes, freqRes] = await Promise.all([
+				fetch('valid-words.csv'),
 				fetch('letter-frequencies.json')
 			]);
 
-			const indexJson = await indexRes.json();
+			const wordsText = await wordsRes.text();
 			letterFrequencies = await freqRes.json();
 
-			guessIndex = indexJson as IndexedWord[];
-			solutionWords = guessIndex.map(([word]) => word);
+			solutionWords = wordsText
+				.trim()
+				.split('\n')
+				.map((w) => w.trim().toLowerCase());
+			guessIndex = buildWordIndex(solutionWords);
 
 			updateFilteredWords();
 		} catch (error) {

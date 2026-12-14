@@ -3,12 +3,10 @@
 import { readFileSync, writeFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { buildWordIndex } from '../src/lib/wordle.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const wordListPath = join(__dirname, '..', 'static', 'valid-words.csv');
 const outputPath = join(__dirname, '..', 'static', 'letter-frequencies.json');
-const indexOutputPath = join(__dirname, '..', 'static', 'word-index.json');
 
 const words = readFileSync(wordListPath, 'utf-8')
 	.trim()
@@ -87,6 +85,3 @@ const jsonOutput = {
 // Write to JSON file
 writeFileSync(outputPath, JSON.stringify(jsonOutput, null, 2) + '\n');
 console.log(`\n\nJSON output written to: ${outputPath}`);
-
-writeFileSync(indexOutputPath, JSON.stringify(buildWordIndex(words)) + '\n');
-console.log(`Word index written to: ${indexOutputPath}`);
