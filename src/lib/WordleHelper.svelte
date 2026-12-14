@@ -4,10 +4,12 @@
 		parseConstraints,
 		scoreWordsByFrequency,
 		getEliminationWords,
+		type IndexedWord,
 		type LetterFrequencies
 	} from '#lib/wordle.js';
 
-	let words: string[] = [];
+	let guessIndex: IndexedWord[] = [];
+	let solutionWords: string[] = [];
 	let filteredWords: string[] = [];
 	let suggestedWords: { word: string; score: number; uniqueLetters: number }[] = [];
 	let eliminationWords: {
@@ -98,18 +100,16 @@
 	// Load words on mount
 	async function loadWords() {
 		try {
-			const [validRes, freqRes] = await Promise.all([
-				fetch('valid-words.csv'),
+			const [indexRes, freqRes] = await Promise.all([
+				fetch('word-index.json'),
 				fetch('letter-frequencies.json')
 			]);
 
-			const validText = await validRes.text();
+			const indexJson = await indexRes.json();
 			letterFrequencies = await freqRes.json();
 
-			words = validText
-				.trim()
-				.split('\n')
-				.map((w) => w.trim().toLowerCase());
+			guessIndex = indexJson as IndexedWord[];
+			solutionWords = guessIndex.map(([word]) => word);
 
 			updateFilteredWords();
 		} catch (error) {
@@ -130,8 +130,8 @@
 			derived.wrongPosition
 		);
 
-		// Filter the full word list
-		filteredWords = filterWords(words, result.constraints);
+		// Filter the possible Wordle answers, not every accepted guess
+		filteredWords = filterWords(solutionWords, result.constraints);
 
 		// Score and rank suggestions by letter frequency
 		if (letterFrequencies && filteredWords.length > 0) {
@@ -140,19 +140,9 @@
 			suggestedWords = [];
 		}
 
-		// Get elimination words - always use ALL words
-		// Filter letter scores by letters in filteredWords (possible solutions)
-		if (letterFrequencies) {
-			eliminationWords = getEliminationWords(
-				words,
-				filteredWords,
-				result.constraints,
-				letterFrequencies,
-				10
-			);
-		} else {
-			eliminationWords = [];
-		}
+		// Get elimination words: any accepted guess is allowed, but rank by how
+		// much probability mass of the remaining answers each guess probes.
+		eliminationWords = getEliminationWords(guessIndex, filteredWords, result.constraints, 10);
 	}
 
 	function handleInput() {

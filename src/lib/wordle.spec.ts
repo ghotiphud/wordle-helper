@@ -1,10 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-	filterWords,
-	parseConstraints,
-	getEliminationWords,
-	type LetterFrequencies
-} from './wordle';
+import { filterWords, parseConstraints, getEliminationWords, buildWordIndex } from './wordle';
 
 describe('parseConstraints', () => {
 	it('should parse correct positions', () => {
@@ -158,17 +153,6 @@ describe('filterWords', () => {
 
 describe('getEliminationWords', () => {
 	const testWords = ['apple', 'beach', 'crane', 'dream', 'eagle'];
-	const mockFrequencies: LetterFrequencies = {
-		totalWords: 2315,
-		overallFrequencies: [
-			{ letter: 'E', count: 1233, percentage: 10.7 },
-			{ letter: 'A', count: 979, percentage: 8.5 },
-			{ letter: 'R', count: 899, percentage: 7.8 },
-			{ letter: 'O', count: 754, percentage: 6.5 },
-			{ letter: 'T', count: 729, percentage: 6.3 }
-		],
-		letterRanking: 'EAROT'
-	};
 
 	it('should suggest words with many unknown common letters', () => {
 		const constraints = {
@@ -179,7 +163,7 @@ describe('getEliminationWords', () => {
 		};
 		// possibleWords determines which letters are considered for scoring
 		const possibleWords = ['beach', 'crane', 'dream'];
-		const result = getEliminationWords(testWords, possibleWords, constraints, mockFrequencies, 10);
+		const result = getEliminationWords(buildWordIndex(testWords), possibleWords, constraints, 10);
 
 		// Should prefer words without 'a'
 		expect(result.length).toBeGreaterThan(0);
@@ -191,30 +175,80 @@ describe('getEliminationWords', () => {
 
 	it('should prefer words that place known present letters in untested positions', () => {
 		const wrongPosition = Array.from({ length: 5 }, () => new Set<string>());
-		wrongPosition[0].add('a');
+		wrongPosition[2].add('a');
 		const constraints = {
 			correct: [null, null, null, null, null] as (string | null)[],
 			present: new Set<string>(['a']),
 			absent: new Set<string>(),
 			wrongPosition
 		};
-		const possibleWords = ['beach'];
+		const possibleWords = ['beach', 'baked'];
 		const result = getEliminationWords(
-			['beach', 'bench'],
+			buildWordIndex(['beach', 'baked']),
 			possibleWords,
 			constraints,
-			mockFrequencies,
 			10
 		);
 
-		// Both words introduce the same new letters, but 'beach' tests 'a' at position 1
-		// (an untested position), while 'bench' does not use 'a' at all.
-		expect(result[0].word).toBe('beach');
+		// Both words test the same new letters, but 'baked' tests 'a' at position 1
+		// (an untested position), while 'beach' tests it at position 2, which is
+		// already known to be wrong.
+		expect(result[0].word).toBe('baked');
 		expect(result[0].score).toBeGreaterThan(result[1].score);
-		expect(result[1].word).toBe('bench');
+		expect(result[1].word).toBe('beach');
 	});
 
-	it('should prefer consonants over vowels for elimination', () => {
+	it('should allow impossible letters as filler without scoring them', () => {
+		const constraints = {
+			correct: [null, null, null, null, null] as (string | null)[],
+			present: new Set<string>(),
+			absent: new Set<string>(),
+			wrongPosition: Array.from({ length: 5 }, () => new Set<string>())
+		};
+		const possibleWords = ['beach', 'crane', 'dream'];
+		const result = getEliminationWords(
+			buildWordIndex(['gimpy', 'bench']),
+			possibleWords,
+			constraints,
+			10
+		);
+
+		// 'gimpy' is still allowed, but only 'm' can appear in a possible word,
+		// so it tests far less probability mass than 'bench'.
+		const gimpy = result.find((w) => w.word === 'gimpy');
+		expect(gimpy).toBeDefined();
+		expect(gimpy?.newLetters).toBe('m');
+		expect(result[0].word).toBe('bench');
+	});
+
+	it('should prefer guesses that cover the most probable remaining letters', () => {
+		const wrongPosition = Array.from({ length: 5 }, () => new Set<string>());
+		wrongPosition[2].add('i');
+		wrongPosition[4].add('t');
+		wrongPosition[4].add('s');
+		const constraints = {
+			correct: [null, null, null, null, null] as (string | null)[],
+			present: new Set<string>(['i', 't', 's']),
+			absent: new Set<string>(['c', 'l', 'n', 'h', 'e', 'r', 'd']),
+			wrongPosition
+		};
+		const possibleWords = ['sixty', 'tipsy', 'vista'];
+		const result = getEliminationWords(
+			buildWordIndex(['gimpy', 'vampy', 'peavy', 'pyxis']),
+			possibleWords,
+			constraints,
+			10
+		);
+
+		// 'vampy' and 'peavy' both test v, a, p, and y. 'y' is in two of the
+		// three possible words, while v, a, p, and x are each in one.
+		expect(result.slice(0, 2).map((w) => w.word)).toEqual(
+			expect.arrayContaining(['vampy', 'peavy'])
+		);
+		expect(result.find((w) => w.word === 'gimpy')?.newLetters).toBe('py');
+	});
+
+	it('should weight consonants over vowels when eliminating probable letters', () => {
 		const constraints = {
 			correct: [null, null, null, null, null] as (string | null)[],
 			present: new Set<string>(),
@@ -223,15 +257,14 @@ describe('getEliminationWords', () => {
 		};
 		const possibleWords = ['audio', 'tryst'];
 		const result = getEliminationWords(
-			['audio', 'tryst'],
+			buildWordIndex(['audio', 'tryst']),
 			possibleWords,
 			constraints,
-			mockFrequencies,
 			10
 		);
 
-		// 'audio' tests 5 new letters but only 1 consonant, while 'tryst' tests
-		// 4 new letters and 4 consonants, so 'tryst' should be preferred.
+		// 'audio' tests five letters but four are vowels. 'tryst' tests four
+		// consonants, so it is preferred despite covering fewer distinct letters.
 		expect(result[0].word).toBe('tryst');
 		expect(result[1].word).toBe('audio');
 	});

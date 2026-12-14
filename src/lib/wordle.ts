@@ -59,6 +59,24 @@ export interface LetterFrequencies {
 	letterRanking: string;
 }
 
+// [word, unique letters in first-seen order]
+export type IndexedWord = readonly [word: string, uniqueLetters: string];
+
+const ALPHABET_START = 'a'.charCodeAt(0);
+
+function letterIndex(letter: string): number {
+	return letter.charCodeAt(0) - ALPHABET_START;
+}
+
+const VOWELS = new Uint8Array(26);
+for (const vowel of 'aeiou') {
+	VOWELS[letterIndex(vowel)] = 1;
+}
+
+export function buildWordIndex(words: string[]): IndexedWord[] {
+	return words.map((word) => [word, [...new Set(word)].join('')]);
+}
+
 let cachedLetterFrequencies: LetterFrequencies | null = null;
 let cachedLetterScores: Map<string, number> | null = null;
 
@@ -105,97 +123,139 @@ export function scoreWordsByFrequency(
 }
 
 export function getEliminationWords(
-	allWords: string[],
+	allWords: IndexedWord[],
 	possibleWords: string[],
 	constraints: WordleConstraints,
-	letterFrequencies: LetterFrequencies,
 	count: number = 10
 ): { word: string; newLetters: string; score: number }[] {
 	// Create a set of all known letters (correct + present + absent)
 	// Wrong-position letters are already covered by present/correct, so they are omitted here
-	const knownLetters = new Set<string>();
+	const known = new Uint8Array(26);
 	for (const letter of constraints.correct) {
-		if (letter) knownLetters.add(letter);
+		if (letter) known[letterIndex(letter)] = 1;
 	}
 	for (const letter of constraints.present) {
-		knownLetters.add(letter);
+		known[letterIndex(letter)] = 1;
 	}
 	for (const letter of constraints.absent) {
-		knownLetters.add(letter);
+		known[letterIndex(letter)] = 1;
 	}
 
-	// Build set of letters that appear in possible words
-	const possibleLetters = new Set<string>();
+	// Count how many possible words contain each letter, and where each letter
+	// occurs. Duplicate letters within a word count once for presence, but each
+	// position is tracked separately.
+	const possible = new Uint8Array(26);
+	const letterWordCounts = new Uint32Array(26);
+	const positionCounts = Array.from({ length: 5 }, () => new Uint32Array(26));
 	for (const word of possibleWords) {
-		for (const letter of word.toLowerCase()) {
-			possibleLetters.add(letter);
+		const seen = new Uint8Array(26);
+		for (let i = 0; i < 5; i++) {
+			const index = letterIndex(word[i]);
+			if (!seen[index]) {
+				seen[index] = 1;
+				letterWordCounts[index]++;
+				possible[index] = 1;
+			}
+			positionCounts[i][index]++;
 		}
 	}
 
-	// Reuse the cached full letter score map; possibleWords filtering happens during scoring
-	const letterScores = getLetterScores(letterFrequencies);
+	const total = possibleWords.length;
+	const probabilities = new Float64Array(26);
+	for (let i = 0; i < 26; i++) {
+		probabilities[i] = total > 0 ? letterWordCounts[i] / total : 0;
+	}
 
-	const vowels = new Set(['a', 'e', 'i', 'o', 'u']);
+	// Vowels are often the most probable letters, but testing consonants gives
+	// more useful elimination information, so weight them higher.
+	const consonantWeight = 2;
 
-	// Score words by how many unknown common letters they contain.
-	// Only letters that appear in the possible words can eliminate options,
-	// so letters not in possibleWords contribute neither to the count nor the score.
-	const scored = allWords.map((word) => {
-		const letters = word.toLowerCase().split('');
-		const uniqueLetters = new Set(letters);
+	// Rank guesses by how much probability mass their unknown letters cover.
+	// Letters that cannot appear in any possible word are allowed as filler but
+	// contribute nothing.
+	type ScoredWord = {
+		word: string;
+		newLetters: string;
+		score: number;
+		positionScore: number;
+		newLetterCount: number;
+	};
 
-		// Count useful unknown letters and their frequencies
-		const newLetters: string[] = [];
+	const compare = (a: ScoredWord, b: ScoredWord) =>
+		b.score - a.score || b.newLetterCount - a.newLetterCount || b.positionScore - a.positionScore;
+
+	const top: ScoredWord[] = [];
+
+	if (count <= 0) {
+		return [];
+	}
+
+	for (const [word, letters] of allWords) {
+		// Count useful unknown letters and how likely they are to be present.
+		// Consonants contribute twice so vowel-heavy words do not dominate.
+		let newLetters = '';
 		let score = 0;
-		let consonantCount = 0;
 
-		for (const letter of uniqueLetters) {
-			if (knownLetters.has(letter) || !possibleLetters.has(letter)) {
+		for (const letter of letters) {
+			const index = letterIndex(letter);
+			if (known[index] || !possible[index]) {
 				continue;
 			}
-			newLetters.push(letter);
-			score += letterScores.get(letter) || 0;
-			if (!vowels.has(letter)) {
-				consonantCount++;
-			}
+			newLetters += letter;
+			const isConsonant = !VOWELS[index];
+			score += probabilities[index] * (isConsonant ? consonantWeight : 1);
 		}
 
-		// Bonus for placing known present letters in untested positions
-		let positionBonus = 0;
+		if (newLetters.length === 0) {
+			continue;
+		}
+
+		// Bonus for placing known present letters in untested positions, weighted
+		// by how uncertain their position is among the possible words. A position
+		// every candidate already shares provides no new information. This breaks
+		// ties between guesses that cover the same letter probability mass.
+		let positionScore = 0;
 		for (const letter of constraints.present) {
+			const index = letterIndex(letter);
 			for (let i = 0; i < 5; i++) {
 				if (
-					letters[i] === letter &&
+					word[i] === letter &&
 					!constraints.correct[i] &&
 					!constraints.wrongPosition[i].has(letter)
 				) {
-					positionBonus += 2;
+					const p = total > 0 ? positionCounts[i][index] / total : 0;
+					positionScore += p * (1 - p);
 				}
 			}
 		}
 
-		return {
+		const candidate: ScoredWord = {
 			word,
-			newLetters: newLetters.join(''),
-			score: Math.round((score + positionBonus) * 10) / 10,
-			newLetterCount: newLetters.length,
-			consonantCount
+			newLetters,
+			score,
+			positionScore,
+			newLetterCount: newLetters.length
 		};
-	});
 
-	// Filter words that test at least 1 new letter or place a present letter in
-	// an untested position. Prefer consonants for elimination, then the most new
-	// letters, then by score.
-	return scored
-		.filter((w) => w.newLetterCount >= 1)
-		.sort(
-			(a, b) =>
-				b.consonantCount - a.consonantCount ||
-				b.newLetterCount - a.newLetterCount ||
-				b.score - a.score
-		)
-		.slice(0, count)
-		.map(({ word, newLetters, score }) => ({ word, newLetters, score }));
+		// Keep only the best `count` words instead of sorting all candidates.
+		if (top.length === count && compare(candidate, top[top.length - 1]) >= 0) {
+			continue;
+		}
+		let insertAt = top.length;
+		while (insertAt > 0 && compare(candidate, top[insertAt - 1]) < 0) {
+			insertAt--;
+		}
+		top.splice(insertAt, 0, candidate);
+		if (top.length > count) {
+			top.pop();
+		}
+	}
+
+	return top.map(({ word, newLetters, score, positionScore }) => ({
+		word,
+		newLetters,
+		score: Math.round((score + positionScore) * 100) / 100
+	}));
 }
 
 export function parseConstraints(
